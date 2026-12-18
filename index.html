@@ -6756,6 +6756,11 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
   html body .app-shell nav.fixed.bottom-0 > button { color:#3f3f46; text-shadow:0 0 6px #fff; border-radius:18px; }
   html body .app-shell nav.fixed.bottom-0 > button.font-bold { color:#000 !important; background:rgba(255,255,255,.45); box-shadow:inset 0 1px 1px #fff, 0 3px 10px rgba(0,0,0,.14); }
   html body .app-shell nav.fixed.bottom-0 .rounded-full.w-14 { --tw-ring-color:rgba(255,255,255,.55) !important; }
+  html body .app-shell nav.fixed.bottom-0 { padding:8px 4px !important; overflow:visible; }
+  html body .app-shell nav.fixed.bottom-0 > .nb-siagu { width:3.25rem; padding:.25rem 0; }
+  html body .app-shell nav.fixed.bottom-0 .nb-ik { width:1.5rem; height:1.5rem; display:block; filter:drop-shadow(0 1px 1px rgba(15,23,42,.12)); transition:transform .15s; }
+  html body .app-shell nav.fixed.bottom-0 > .nb-siagu.nb-aktif .nb-ik { transform:scale(1.12); }
+  html body .app-shell nav.fixed.bottom-0 > .relative.w-12 { width:3rem; flex-shrink:0; }
 }
 @media (prefers-reduced-transparency:reduce) { html body .app-shell nav.fixed.bottom-0 { background:#fff !important; } }
 </style>
@@ -6923,10 +6928,9 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
 
       <!-- BAR NAVIGASI MOBILE -->
       <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200/50 z-40 flex items-end justify-around px-1 pb-2 pt-2 shadow-2xl">
-        <template x-for="nav in [{key:'dashboard',lbl:'Beranda',icon:'layout-dashboard'},{key:'jadwal',lbl:'Jadwal',icon:'clock'},{key:'siswa',lbl:'Siswa',icon:'users'}]">
-          <button @click="pilihBawah(nav.key)" class="flex flex-col items-center justify-center w-12 py-1 transition" :class="((navTuju || menuActive) === nav.key && !quickMenuOpen) ? 'text-indigo-600 font-bold' : 'text-slate-400'">
-            <i :data-lucide="nav.icon" class="w-5 h-5"></i>
-            <span class="text-[10px] mt-1 font-semibold" x-text="nav.lbl"></span>
+        <template x-for="nav in [{key:'dashboard',lbl:'Beranda'},{key:'jadwal',lbl:'Jadwal'},{key:'siswa',lbl:'Siswa'}]">
+          <button @click="pilihBawah(nav.key)" :aria-label="nav.lbl" class="nb-siagu flex items-center justify-center transition" :class="((navTuju || menuActive) === nav.key && !quickMenuOpen) ? 'text-indigo-600 font-bold nb-aktif' : 'text-slate-400'">
+            <img :src="ikon[nav.key]" alt="" class="nb-ik">
           </button>
         </template>
 
@@ -6937,13 +6941,12 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
           </button>
         </div>
 
-        <template x-for="nav in [{key:'absen_mapel',lbl:'Absensi',icon:'user-check'},{key:'jurnal',lbl:'Jurnal',icon:'book-open'},{key:'nilai',lbl:'Nilai',icon:'award'}]">
-          <button @click="pilihBawah(nav.key)" class="flex flex-col items-center justify-center w-12 py-1 transition" :class="((navTuju || menuActive) === nav.key && !quickMenuOpen) ? 'text-indigo-600 font-bold' : 'text-slate-400'">
+        <template x-for="nav in [{key:'absen_mapel',lbl:'Absensi'},{key:'jurnal',lbl:'Jurnal'},{key:'nilai',lbl:'Nilai'}]">
+          <button @click="pilihBawah(nav.key)" :aria-label="nav.lbl" class="nb-siagu flex items-center justify-center transition" :class="((navTuju || menuActive) === nav.key && !quickMenuOpen) ? 'text-indigo-600 font-bold nb-aktif' : 'text-slate-400'">
             <span class="relative">
-              <i :data-lucide="nav.icon" class="w-5 h-5"></i>
+              <img :src="ikon[nav.key]" alt="" class="nb-ik">
               <span x-show="nav.key === 'jurnal' && jadwalBelumDiisiJurnalHariIni.length > 0" x-cloak class="absolute -top-0.5 -right-0.5 w-2 h-2 bg-rose-500 rounded-full ring-2 ring-white"></span>
             </span>
-            <span class="text-[10px] mt-1 font-semibold" x-text="nav.lbl"></span>
           </button>
         </template>
       </nav>
