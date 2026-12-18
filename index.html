@@ -210,6 +210,7 @@
         filterSiswaKelas: '',
         filterSiswaStatus: '', 
         searchSiswa: '',
+        siswaBatas: 60,
         searchSiswaBinaan: '',
         filterNilaiKelas: '',
         filterNilaiJenjang: '',
@@ -401,6 +402,10 @@
           });
           
           this.$watch('menuActive', () => this.updateIcons());
+          this.$watch('filterSiswaKelas', () => { this.siswaBatas = 60; });
+          this.$watch('filterSiswaStatus', () => { this.siswaBatas = 60; });
+          this.$watch('searchSiswa', () => { this.siswaBatas = 60; });
+          this.$watch('siswaBatas', () => this.updateIcons());
           this.$watch('subWaliActive', () => this.updateIcons());
           this.$watch('subOsisActive', () => this.updateIcons());
           this.$watch('absenMapelTab', () => this.updateIcons());
@@ -3346,6 +3351,15 @@
             if (bedaKelas !== 0) return bedaKelas;
             return String(a.Nama || '').localeCompare(String(b.Nama || ''));
           });
+        },
+
+        // Tabel Database Siswa dirender bertahap supaya pindah ke menu Siswa tidak berat
+        get siswaTampil() { return this.filteredSiswa.slice(0, this.siswaBatas); },
+        muatSiswaLagi(el) {
+          if (this._sbk) return;
+          if (el.scrollTop + el.clientHeight < el.scrollHeight - 400) return;
+          this._sbk = true;
+          requestAnimationFrame(() => { this._sbk = false; if (this.siswaBatas < this.filteredSiswa.length) this.siswaBatas += 60; });
         },
 
         // Kartu "Siswa Binaan" di menu Wali Kelas: HANYA cerminan (filter) dari siswaWaliList,
@@ -6714,7 +6728,8 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
   </script>
 <style id="hitam-elegan">
 @media screen {
-  html body:has(.app-shell)::before { background: radial-gradient(42rem 34rem at 0 0, rgba(24,24,27,.20), transparent 70%), radial-gradient(40rem 34rem at 100% 100%, rgba(24,24,27,.24), transparent 70%), radial-gradient(30rem 26rem at 90% 10%, rgba(180,150,100,.18), transparent 70%), #f4f4f5 !important; }
+  html { background:#e4e7ec; }
+  html body:has(.app-shell)::before { background: linear-gradient(135deg, #f5f6f8 0%, #e4e7ec 50%, #d3d8e0 100%) !important; }
   /* aksen indigo -> hitam */
   html body :is(.bg-indigo-600,.bg-indigo-700), html body .jadwal-col-today-th { background-color:#1976d2 !important; color:#fff; }
   html body :is(.bg-indigo-50,.bg-indigo-100,.bg-indigo-50\/80), html body .jadwal-slot-btn, html body .jadwal-col-today { background-color:#ececee !important; border-color:#d4d4d8 !important; }
@@ -6765,6 +6780,40 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
   html body .app-shell nav.fixed.bottom-0 > .relative.w-12 { width:3rem; flex-shrink:0; }
 }
 @media (prefers-reduced-transparency:reduce) { html body .app-shell nav.fixed.bottom-0 { background:#fff !important; } }
+</style>
+<style id="mulus">
+@media screen {
+  /* Transisi halaman: hanya opacity + transform (ringan, dijalankan GPU) */
+  @keyframes halaman-masuk { from { opacity:0; transform:translate3d(0,8px,0); } to { opacity:1; transform:translate3d(0,0,0); } }
+  html body .app-shell > main > section { animation: halaman-masuk .22s cubic-bezier(.22,.61,.36,1); }
+
+  /* Blur latar dilepas dari kartu besar & judul (latar kini polos-gradasi, jadi tampilan nyaris sama, tetapi jauh lebih ringan) */
+  html body .app-shell :is(.bg-white, .bg-white\/95, .bg-white\/90):is(.rounded-xl, .rounded-2xl, .rounded-3xl),
+  html body .app-shell main > :first-child { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  html body .app-shell :is(.bg-white, .bg-white\/95, .bg-white\/90):is(.rounded-xl, .rounded-2xl, .rounded-3xl) {
+    background: linear-gradient(135deg, rgba(255,255,255,.88), rgba(255,255,255,.74) 50%, rgba(255,255,255,.86)) !important; }
+  html body .app-shell > main > :first-child { background: linear-gradient(135deg, rgba(255,255,255,.88), rgba(255,255,255,.72)); }
+
+  /* Menu samping: tanpa blur, geser/lebar dianimasikan halus */
+  html body .app-shell > aside {
+    -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+    background: linear-gradient(135deg, rgba(255,255,255,.94), rgba(255,255,255,.82)) !important;
+    transition: transform .3s cubic-bezier(.22,.61,.36,1), width .3s cubic-bezier(.22,.61,.36,1);
+    will-change: transform; }
+  /* Penanda menu aktif: bergeser mulus (garis kiri selalu ada, hanya warnanya yang berubah) */
+  html body .app-shell > aside nav button {
+    white-space: nowrap; border-left: 4px solid transparent; padding-left: calc(1rem - 4px);
+    transition: background-color .22s ease, color .22s ease, border-color .22s ease, border-radius .22s ease, box-shadow .22s ease; }
+}
+/* Bar bawah HP: perpindahan menu aktif memudar halus */
+@media screen and (max-width: 767px) {
+  html body .app-shell nav.fixed.bottom-0 > button { transition: color .22s ease, background-color .25s ease, box-shadow .25s ease !important; }
+  html body .app-shell nav.fixed.bottom-0 .nb-ik { transition: transform .25s cubic-bezier(.34,1.4,.64,1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html body .app-shell > main > section { animation: none !important; }
+  html body .app-shell > aside, html body .app-shell > aside nav button { transition: none !important; }
+}
 </style>
 </head>
 <body class="bg-[#f8fafc] text-slate-800" x-data="appState()">
@@ -6912,7 +6961,7 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
                 <span x-text="getMenuTitle(menu)" x-show="sidebarOpen"></span>
               </button>
             </template>
-            <button @click="bukaDatabaseSpreadsheet(); if (window.innerWidth < 768) sidebarOpen = false;" class="w-full flex items-center px-4 py-2.5 rounded-xl text-sm transition font-semibold hover:bg-indigo-50/40 text-indigo-600 border border-indigo-100 bg-indigo-50/10 mt-2" :class="sidebarOpen ? 'justify-start space-x-3' : 'justify-center'">
+            <button @click="bukaDatabaseSpreadsheet(); if (window.innerWidth < 768) sidebarOpen = false;" class="w-full flex items-center px-4 py-2.5 rounded-xl text-sm transition font-semibold hover:bg-slate-50 text-slate-500 hover:text-slate-900 mt-2" :class="sidebarOpen ? 'justify-start space-x-3' : 'justify-center'">
               <img :src="ikon.database" alt="" class="w-5 h-5 flex-shrink-0">
               <span x-show="sidebarOpen">Buka Database</span>
             </button>
@@ -7004,15 +7053,12 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
       <!-- KONTEN UTAMA -->
       <main class="flex-1 p-4 md:p-8 pb-24 md:pb-8 space-y-6 overflow-x-hidden custom-scrollbar max-h-[calc(100vh-60px)] md:max-h-screen overflow-y-auto">
         <!-- HEADER UTAMA -->
-        <header @click="refreshHalaman()" title="Klik untuk memuat ulang data" class="relative flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 mb-2 border-b border-slate-200/60 cursor-pointer select-none">
-          <div class="flex items-center space-x-3">
-            <div>
-              <h1 class="text-xl md:text-2xl font-extrabold text-slate-900 tracking-tight" x-text="getMenuTitle(menuActive)"></h1>
-              <p class="text-xs text-slate-600 font-medium" x-text="config.nama_sekolah"></p>
-            </div>
+        <header @click="refreshHalaman()" title="Klik untuk memuat ulang data" class="relative pb-3 mb-2 border-b border-slate-200/60 cursor-pointer select-none" style="display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:.75rem">
+          <div style="min-width:0">
+            <h1 class="text-xl md:text-2xl font-extrabold text-slate-900 tracking-tight" x-text="getMenuTitle(menuActive)"></h1>
+            <p class="text-xs text-slate-600 font-medium" style="text-align:left" x-text="getCurrentDate()"></p>
           </div>
-          <div class="flex items-center space-x-2 mt-2 sm:mt-0 px-2 sm:px-0">
-            <!-- Indikator memuat: garis tipis bergerak di bawah kepala halaman (tanpa spinner berputar), sama seperti SAKA -->
+          <div style="display:flex;align-items:center;flex-shrink:0">
             <div x-data="{ buka: false }" x-show="userType !== 'siswa' && jadwalBelumDiisiJurnalHariIni.length > 0" x-cloak @keydown.escape.window="buka = false" class="lonceng-wadah" @click.stop>
 <button type="button" class="lonceng" @click="buka = !buka" :aria-expanded="buka" aria-label="Pengingat"><img :src="ikon.lonceng" alt=""><b x-text="jadwalBelumDiisiJurnalHariIni.length"></b></button>
 <template x-teleport="body"><div x-show="buka" x-cloak x-transition.opacity class="ingat-latar" @click.self="buka = false">
@@ -7021,7 +7067,6 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
 <p>Belum dicatat: <span x-text="jadwalBelumDiisiJurnalHariIni.map(g => g.Kelas + ' (jam ke-' + g.jamKeList.join(', ') + ')').join(', ')"></span>.</p>
 <div><button type="button" class="bg-slate-100" @click="buka = false">Sembunyikan</button><button type="button" class="bg-blue-600" @click="buka = false; selectMenu('jurnal')">Isi Jurnal</button></div>
 </div></div></template></div>
-<span class="text-[10px] md:text-xs px-2.5 py-1 bg-white border border-slate-200/80 text-slate-600 rounded-lg font-medium" x-text="getCurrentDate()"></span>
           </div>
           <!-- Progress Bar Tipis saat Loading -->
           <div x-show="loading" x-cloak class="header-progress-track">
@@ -7090,7 +7135,7 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
                   <p class="text-[10px] text-slate-400">Materi tercapai</p>
                 </div>
                 <!-- Performa Akademik Kelas -->
-                <div class="p-3.5 bg-indigo-50/40 rounded-xl border border-indigo-100/80 col-span-2 space-y-2">
+                <div class="p-3.5 bg-indigo-50/40 rounded-xl col-span-2 space-y-2">
                   <div class="flex justify-between items-center">
                     <span class="text-[9px] font-bold text-indigo-700 uppercase tracking-wider block">Performa Akademik Kelas</span>
                     <span class="text-[9px] bg-indigo-100 text-indigo-700 font-bold px-2 py-0.5 rounded-full" x-text="nilaiList.filter(n => n.Rata_Rata_Kumulatif).length + ' Siswa Dinilai'"></span>
@@ -7532,13 +7577,13 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
             </div>
           </div>
 
-          <div class="overflow-auto rounded-xl border relative max-h-[65vh]">
+          <div class="overflow-auto rounded-xl border relative max-h-[65vh]" @scroll.passive="muatSiswaLagi($el)">
             <table class="w-full text-left text-sm min-w-[1000px]">
               <thead class="bg-slate-50 text-slate-700 uppercase text-xs font-bold sticky top-0 z-20">
                 <tr><th class="px-4 py-3 w-20 text-center bg-slate-50">Foto</th><th class="px-4 py-3 bg-slate-50 text-left">Nama</th><th class="px-4 py-3 text-center bg-slate-50">Kelas</th><th class="px-4 py-3 text-center bg-slate-50">Status</th><th class="px-4 py-3 text-center bg-slate-50">Orang Tua</th><th class="px-4 py-3 text-center bg-slate-50">Alamat</th><th class="px-4 py-3 text-center bg-slate-50">Aksi</th></tr>
               </thead>
               <tbody class="divide-y text-slate-600">
-                <template x-for="siswa in filteredSiswa" :key="siswa.NIS">
+                <template x-for="siswa in siswaTampil" :key="siswa.NIS">
                   <tr class="hover:bg-indigo-50/40 transition">
                     <td class="px-6 py-3">
                       <template x-if="siswa.Foto"><img loading="lazy" decoding="async" :src="thumbFoto(siswa.Foto, 96)" referrerpolicy="no-referrer" class="h-12 w-12 rounded-xl object-cover cursor-pointer mx-auto" @click="bukaPopupFoto(siswa.Foto)"></template>
@@ -7564,6 +7609,7 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
               </tbody>
             </table>
           </div>
+          <p class="text-[11px] text-slate-500 text-center -mt-3" x-show="siswaTampil.length >= siswaBatas" x-cloak>Menampilkan <span x-text="siswaTampil.length"></span> siswa &mdash; gulir ke bawah untuk memuat lebih banyak.</p>
 
           <!-- Modal Siswa -->
           <template x-teleport="body">
@@ -10758,6 +10804,23 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
 
         <!-- MENU 10: PENGATURAN UMUM -->
         <!-- Versi SISWA: hanya ganti password akun sendiri -->
+        <!-- Tampilan bilah menu bawah (HP): transparansi liquid glass -->
+        <section x-show="menuActive === 'pengaturan'" x-cloak x-data="{ lg: window.siaguLG ? window.siaguLG.get() : 75 }" class="bg-white p-4 md:p-6 rounded-2xl shadow-sm border space-y-3 max-w-md mb-4">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-slate-800">Tampilan Bilah Menu Bawah</h3>
+            <span class="text-xs font-bold text-indigo-600" x-text="lg + '%'"></span>
+          </div>
+          <p class="text-xs text-slate-500">Atur tingkat transparansi efek liquid glass pada bilah menu di bagian bawah layar HP. Pengaturan tersimpan di perangkat ini.</p>
+          <input type="range" min="0" max="100" step="5" x-model.number="lg" @input="window.siaguLG.set(lg)" class="w-full accent-indigo-600" aria-label="Tingkat transparansi bilah menu bawah">
+          <div class="flex justify-between text-[10px] text-slate-400"><span>Pekat</span><span>Bening</span></div>
+          <div class="flex gap-2 pt-1">
+            <button type="button" @click="lg = window.siaguLG.set(15)" class="flex-1 py-2 text-xs font-semibold rounded-xl border hover:bg-slate-50">Pekat</button>
+            <button type="button" @click="lg = window.siaguLG.set(50)" class="flex-1 py-2 text-xs font-semibold rounded-xl border hover:bg-slate-50">Sedang</button>
+            <button type="button" @click="lg = window.siaguLG.set(90)" class="flex-1 py-2 text-xs font-semibold rounded-xl border hover:bg-slate-50">Bening</button>
+            <button type="button" @click="lg = window.siaguLG.set(window.siaguLG.standar)" class="flex-1 py-2 text-xs font-semibold rounded-xl border text-indigo-600 hover:bg-indigo-50">Standar</button>
+          </div>
+        </section>
+
         <section x-show="menuActive === 'pengaturan' && userType === 'siswa'" class="bg-white p-4 md:p-6 rounded-2xl shadow-sm border space-y-4 max-w-md">
           <h3 class="font-bold text-slate-800">Ganti Password</h3>
           <div><label class="text-xs font-semibold text-slate-500">Password Lama</label><input type="password" x-model="siswaGantiPasswordForm.lama" class="w-full px-3 py-2.5 border rounded-xl mt-1"></div>
@@ -11385,11 +11448,6 @@ html body .app-shell nav.fixed.bottom-0 > div > button { top:-68px !important; t
 </style>
 <style>
 .lonceng-wadah{flex-shrink:0;margin-left:auto}
-/* HP: lonceng di pojok kanan atas header, sejajar judul menu (tidak lagi makan satu baris sendiri) */
-@media (max-width:639px){
-  main > header .lonceng-wadah{position:absolute;top:-4px;right:0;margin:0;z-index:5}
-  main > header > div:first-child{padding-right:52px;min-height:44px}
-}
 .lonceng{position:relative;width:44px;height:44px;border-radius:16px;display:flex;align-items:center;justify-content:center}
 .lonceng img{width:28px;height:28px}
 .lonceng b{position:absolute;top:-4px;right:-4px;min-width:18px;border-radius:9px;background:#1976d2;color:#fff;font-size:10px;line-height:18px}
@@ -11480,6 +11538,74 @@ html body .kal-today::before{content:"";position:absolute;z-index:-1;left:50%;to
   box-shadow:0 0 0 1.5px rgba(25,118,210,.55),inset 0 1px 1px rgba(255,255,255,.95),inset 0 -2px 3px rgba(10,60,140,.25),0 3px 8px rgba(25,118,210,.35)}
 /* Kartu bulan kalender: garis luar tegas kuning */
 html body .kal-card{border:2px solid #ffc72c !important;box-shadow:0 1px 3px rgba(255,199,44,.35)}
+</style>
+<style id="kaca-header-bawah">
+/* Kepala halaman: kartu, lonceng di tengah kartu, garis memuat terpotong mengikuti lengkung */
+html body .app-shell main > header { overflow:hidden; }
+html body .app-shell main > header .lonceng-wadah { position:static; margin:0; }
+html body .app-shell main > header .header-progress-track { bottom:0; height:2px; }
+/* Bottom bar HP: kaca cair transparan (sama seperti SAKA) */
+@media (max-width:767px){
+  html body .app-shell nav.fixed.bottom-0 {
+    background:linear-gradient(135deg,rgba(255,255,255,.28),rgba(255,255,255,.06) 50%,rgba(255,255,255,.20)) !important;
+    -webkit-backdrop-filter:blur(8px) saturate(200%) !important; backdrop-filter:blur(8px) saturate(200%) !important;
+    border:1px solid rgba(255,255,255,.65) !important;
+    box-shadow:inset 0 1.5px 1px rgba(255,255,255,.9),inset 0 -1.5px 2px rgba(255,255,255,.55),0 10px 30px rgba(0,0,0,.18) !important; }
+  html body .app-shell nav.fixed.bottom-0 > button::before { background:rgba(255,255,255,.45); box-shadow:inset 0 1px 1px #fff,0 3px 10px rgba(0,0,0,.14); }
+  html body .app-shell nav.fixed.bottom-0 > button.font-bold { color:#000 !important; }
+}
+@media (prefers-reduced-transparency:reduce){ html body .app-shell nav.fixed.bottom-0 { background:#fff !important; -webkit-backdrop-filter:none !important; backdrop-filter:none !important; } }
+</style>
+<style id="lg-bottombar">
+/* ===== Bilah bawah HP: penanda kecil + transparansi bisa diatur (Pengaturan > Tampilan Bilah Menu Bawah) ===== */
+:root { --lg-a:.235; --lg-blur:10.5px; --lg-sat:200%; --lg-e:1; --lg-s:.03; }
+@media (max-width:767px){
+  html body .app-shell nav.fixed.bottom-0 {
+    background:linear-gradient(135deg,rgba(255,255,255,calc(var(--lg-a) * 1.2)),rgba(255,255,255,calc(var(--lg-a) * .3)) 50%,rgba(255,255,255,calc(var(--lg-a) * .85))) !important;
+    -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) !important; backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) !important;
+    border:1px solid rgba(255,255,255,calc(.65 * var(--lg-e))) !important;
+    box-shadow:inset 0 1.5px 1px rgba(255,255,255,calc(.9 * var(--lg-e))),inset 0 -1.5px 2px rgba(255,255,255,calc(.55 * var(--lg-e))),0 4px 16px rgba(0,0,0,var(--lg-s)) !important; }
+  /* penanda menu aktif: bulatan kecil tepat di belakang ikon (tidak melebar ke ikon sebelah) */
+  html body .app-shell nav.fixed.bottom-0 > button::before {
+    inset:auto; left:50%; top:50%; width:38px; height:38px; border-radius:14px;
+    background:rgba(25,118,210,.14); box-shadow:inset 0 1px 1px rgba(255,255,255,.9),0 2px 6px rgba(25,118,210,.12);
+    transform:translate(-50%,-50%) scale(.5); }
+  html body .app-shell nav.fixed.bottom-0 > button.font-bold::before { transform:translate(-50%,-50%) scale(1); }
+}
+@media (prefers-reduced-transparency:reduce){ html body .app-shell nav.fixed.bottom-0 { background:#fff !important; -webkit-backdrop-filter:none !important; backdrop-filter:none !important; } }
+</style>
+<script>
+/* Tingkat transparansi bilah bawah (0 = pekat, 100 = sangat bening), disimpan di perangkat ini */
+(function(){
+  var K='siaguLgTransparansi', D=75;
+  function baca(){ try{ var v=parseInt(localStorage.getItem(K),10); return isNaN(v)?D:Math.min(100,Math.max(0,v)); }catch(e){ return D; } }
+  function terap(v){ var s=document.documentElement.style, t=v>75?(v-75)/25:0; s.setProperty('--lg-a',(0.94*(1-v/100)).toFixed(3)); s.setProperty('--lg-blur',(v>75?10.5*(1-t):6+6*v/100).toFixed(1)+'px'); s.setProperty('--lg-sat',(200-100*t).toFixed(0)+'%'); s.setProperty('--lg-e',(1-0.85*t).toFixed(2)); s.setProperty('--lg-s',(0.12*(1-v/100)).toFixed(3)); }
+  window.siaguLG={ standar:D, get:baca, set:function(v){ v=Math.min(100,Math.max(0,Math.round(Number(v)||0))); try{ localStorage.setItem(K,String(v)); }catch(e){} terap(v); return v; } };
+  terap(baca());
+})();
+</script>
+<style id="perbaikan-scroll-hp">
+/* Perbaikan HP: area scroll mengikuti tinggi layar yang terlihat, dan ruang bawah cukup untuk bilah menu */
+@media screen and (max-width: 767px) {
+  html body .app-shell { height: 100vh; height: 100dvh; min-height: 0; }
+  html body .app-shell > main {
+    max-height: none;
+    min-height: 0;
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: calc(6.75rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+</style>
+<style id="latar-abu-muda">
+/* Latar halaman: gradasi abu muda (lebih terang dari sebelumnya) */
+@media screen {
+  html body::before {
+    background: linear-gradient(160deg, #f8fafc 0%, #eef1f5 45%, #e3e7ed 100%) !important;
+  }
+}
 </style>
 </body>
 </html>
