@@ -6726,6 +6726,8 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
   html body :focus-visible { outline-color:#1976d2; }
   html body .header-loader-ring { border-color:#d4d4d8; border-top-color:#1976d2; }
   html body .header-progress-bar { background:linear-gradient(90deg,transparent,#1976d2,transparent); }
+  html body .header-loader-ring { display:none !important; }
+  html body header .header-progress-track { bottom:0; height:2px; }
 }
 @media screen and (min-width:768px) {
   /* menu terpilih: kaca */
@@ -7010,13 +7012,7 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
             </div>
           </div>
           <div class="flex items-center space-x-2 mt-2 sm:mt-0 px-2 sm:px-0">
-            <!-- Indikator Loading Minimalis -->
-            <template x-if="loading">
-              <span class="flex items-center gap-1.5 text-[10px] md:text-xs px-2.5 py-1 bg-indigo-50 border border-indigo-100 text-indigo-600 rounded-lg font-semibold">
-                <span class="header-loader-ring"></span>
-                <span>Memuat</span>
-              </span>
-            </template>
+            <!-- Indikator memuat: garis tipis bergerak di bawah kepala halaman (tanpa spinner berputar), sama seperti SAKA -->
             <div x-data="{ buka: false }" x-show="userType !== 'siswa' && jadwalBelumDiisiJurnalHariIni.length > 0" x-cloak @keydown.escape.window="buka = false" class="lonceng-wadah" @click.stop>
 <button type="button" class="lonceng" @click="buka = !buka" :aria-expanded="buka" aria-label="Pengingat"><img :src="ikon.lonceng" alt=""><b x-text="jadwalBelumDiisiJurnalHariIni.length"></b></button>
 <template x-teleport="body"><div x-show="buka" x-cloak x-transition.opacity class="ingat-latar" @click.self="buka = false">
