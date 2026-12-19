@@ -4083,16 +4083,26 @@
           this.showToast('Membaca data SAKA...');
           this.runGAS('sinkronSiswaDariSaka', [sumber, false], p => {
             if (!p.success) { this.showToast(p.message, 'error'); return; }
-            const lebih = p.hanyaSiagu ? '\n\nHanya ada di SIAGU, tidak ada di SAKA (' + p.hanyaSiagu + ', tidak dihapus otomatis):\n' + p.contohHanyaSiagu.join('\n') : '';
+            const masalahSheet = (p.barisKosong ? '\n\nBaris kosong di sheet Siswa SIAGU: ' + p.barisKosong + ' (hapus barisnya).' : '') +
+              (p.gandaSiagu ? '\n\nNIS tercatat ganda di sheet Siswa SIAGU (' + p.gandaSiagu + ', hapus salah satu barisnya):\n' + p.contohGandaSiagu.join('\n') : '');
+            const lebih = masalahSheet + (p.hanyaSiagu ? '\n\nHanya ada di SIAGU, tidak ada di SAKA (' + p.hanyaSiagu + ', tidak dihapus otomatis):\n' + p.contohHanyaSiagu.join('\n') : '');
+            // Siswa yang tidak ada lagi di SAKA: tanyakan apakah ikut dihapus dari SIAGU (baris Siswa dan Nilai-nya).
+            const tanyaHapus = () => p.hanyaSiagu > 0 && window.confirm(p.hanyaSiagu + ' siswa ada di SIAGU tetapi sudah tidak ada di SAKA:\n' + p.contohHanyaSiagu.join('\n') + '\n\nHapus mereka dari SIAGU juga (termasuk baris nilainya)? Tidak bisa dibatalkan.');
             if (!p.baru && !p.diperbarui) {
               if (this.config) this.config.id_spreadsheet_saka = sumber;
-              if (p.hanyaSiagu) window.alert('Data siswa yang ada di SAKA sudah sama di SIAGU.' + lebih + '\n\nHapus atau periksa siswa tersebut di SIAGU bila memang sudah tidak ada di SAKA.');
-              else this.showToast('Data siswa sudah sama dengan SAKA.');
+              if (p.barisKosong || p.gandaSiagu) window.alert('Data siswa yang ada di SAKA sudah sama di SIAGU.' + masalahSheet);
+              if (!p.hanyaSiagu) { if (!p.barisKosong && !p.gandaSiagu) this.showToast('Data siswa sudah sama dengan SAKA.'); return; }
+              if (!tanyaHapus()) return;
+              this.runGAS('sinkronSiswaDariSaka', [sumber, true, true], res => {
+                this.showToast(res.message, res.success ? 'success' : 'error');
+                if (res.success) this.runGAS('getSiswa', [], r => { this.siswaList = r; this.filterSiswaWali(); this.fetchNilai(); });
+              });
               return;
             }
             const kelas = p.pindahKelas ? '\n\nPerubahan kelas: ' + p.pindahKelas + '\n' + p.contohKelas.join('\n') : '';
-            if (!window.confirm('Siswa baru: ' + p.baru + '\nDiperbarui: ' + p.diperbarui + kelas + lebih + '\n\nLanjutkan sinkron?')) return;
-            this.runGAS('sinkronSiswaDariSaka', [sumber, true], res => {
+            if (!window.confirm('Siswa baru: ' + p.baru + '\nDiperbarui: ' + p.diperbarui + kelas + masalahSheet + '\n\nLanjutkan sinkron?')) return;
+            const hapusYatim = tanyaHapus();
+            this.runGAS('sinkronSiswaDariSaka', [sumber, true, hapusYatim], res => {
               this.showToast(res.message, res.success ? 'success' : 'error');
               if (!res.success) return;
               if (this.config) this.config.id_spreadsheet_saka = sumber;
