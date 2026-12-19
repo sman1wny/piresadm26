@@ -4083,9 +4083,15 @@
           this.showToast('Membaca data SAKA...');
           this.runGAS('sinkronSiswaDariSaka', [sumber, false], p => {
             if (!p.success) { this.showToast(p.message, 'error'); return; }
-            if (!p.baru && !p.diperbarui) { this.showToast('Data siswa sudah sama dengan SAKA.'); if (this.config) this.config.id_spreadsheet_saka = sumber; return; }
+            const lebih = p.hanyaSiagu ? '\n\nHanya ada di SIAGU, tidak ada di SAKA (' + p.hanyaSiagu + ', tidak dihapus otomatis):\n' + p.contohHanyaSiagu.join('\n') : '';
+            if (!p.baru && !p.diperbarui) {
+              if (this.config) this.config.id_spreadsheet_saka = sumber;
+              if (p.hanyaSiagu) window.alert('Data siswa yang ada di SAKA sudah sama di SIAGU.' + lebih + '\n\nHapus atau periksa siswa tersebut di SIAGU bila memang sudah tidak ada di SAKA.');
+              else this.showToast('Data siswa sudah sama dengan SAKA.');
+              return;
+            }
             const kelas = p.pindahKelas ? '\n\nPerubahan kelas: ' + p.pindahKelas + '\n' + p.contohKelas.join('\n') : '';
-            if (!window.confirm('Siswa baru: ' + p.baru + '\nDiperbarui: ' + p.diperbarui + kelas + '\n\nLanjutkan sinkron?')) return;
+            if (!window.confirm('Siswa baru: ' + p.baru + '\nDiperbarui: ' + p.diperbarui + kelas + lebih + '\n\nLanjutkan sinkron?')) return;
             this.runGAS('sinkronSiswaDariSaka', [sumber, true], res => {
               this.showToast(res.message, res.success ? 'success' : 'error');
               if (!res.success) return;
