@@ -120,6 +120,10 @@
         pengaturanStatusLoaded: false, // true setelah status backup & GCal sukses dimuat sekali; mencegah menu Pengaturan reload tiap kali dibuka
         loadingStatusBackup: false,
         togglingBackup: false,
+        statusNotif: { siap: false, aktifPengirim: false, pref: { jadwal: true, jurnal: true, agenda: true, menit: 10 }, perangkat: [], web: null, vapid: '' },
+        loadingStatusNotif: false, notifBusy: false, notifUjiBusy: false,
+        notifIzin: (typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'),
+        notifIdPerangkatIni: (function () { try { return localStorage.getItem('siaguNotifId') || ''; } catch (e) { return ''; } })(),
         backingUpSekarang: false,
         restoringBackupId: null,
         deletingBackupId: null,
@@ -182,6 +186,7 @@
         
         kalenderList: [],
         jadwalList: [],
+        jadwalNowMenit: (new Date().getHours() * 60) + new Date().getMinutes(),
         siswaList: [],
         siswaWaliList: [], 
         nilaiList: [],
@@ -425,6 +430,10 @@
           this.$watch('quickMenuOpen', () => this.updateIcons());
           this.$watch('showKalenderModal', () => this.updateIcons());
           this.$watch('showJadwalModal', () => this.updateIcons());
+          // Jadwal KBM: tandai slot yang sedang berlangsung (hijau) & di HP otomatis gulir ke sana
+          setInterval(() => { this.jadwalNowMenit = (new Date().getHours() * 60) + new Date().getMinutes(); }, 30000);
+          this.$watch('menuActive', (v) => { if (v === 'jadwal') { this._gulirJadwalSudah = false; this.gulirKeJadwalAktif(); } });
+          this.$watch('jadwalList', () => { if (!this._gulirJadwalSudah) this.gulirKeJadwalAktif(); });
           this.$watch('showSiswaModal', () => this.updateIcons());
           this.$watch('showEkskulModal', () => this.updateIcons());
           this.$watch('showPrestasiModal', () => this.updateIcons());
@@ -1105,6 +1114,7 @@
           if (menu === 'pengaturan' && this.userType !== 'siswa' && !this.pengaturanStatusLoaded) {
             this.muatStatusPengaturan();
           }
+          if (menu === 'pengaturan' && this.userType !== 'siswa') this.fetchStatusNotif();
           if (menu === 'ekskul') this.subEkskulActive = 'hub';
           if (menu === 'wali_kelas') this.subWaliActive = 'hub';
           if (menu === 'osis') {
@@ -1131,6 +1141,111 @@
             if (ok) ok();
           }, () => { this.loadingStatusBackup = false; if (ng) ng(); });
         },
+        // ===== NOTIFIKASI PUSH (Firebase Cloud Messaging) =====
+        get notifDidukung() {
+          return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !!window.siaguViaCloudflare;
+        },
+        get notifIosPerluInstal() {
+          const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+          const mandiri = window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+          return ios && !mandiri;
+        },
+        get notifPerangkatIniAktif() {
+          return !!this.notifIdPerangkatIni && this.statusNotif.perangkat.some(p => p.id === this.notifIdPerangkatIni);
+        },
+        fetchStatusNotif() {
+          if (this.loadingStatusNotif) return;
+          this.loadingStatusNotif = true;
+          this.runGAS('getStatusNotif', [], (res) => {
+            this.loadingStatusNotif = false;
+            if (res) this.statusNotif = res;
+            if (typeof Notification !== 'undefined') this.notifIzin = Notification.permission;
+            this.updateIcons();
+          }, () => { this.loadingStatusNotif = false; });
+        },
+        _notifMuatSkrip(src) {
+          return new Promise((ok, no) => {
+            if (document.querySelector('script[data-fb="' + src + '"]')) return ok();
+            const el = document.createElement('script');
+            el.src = src; el.async = true; el.dataset.fb = src;
+            el.onload = () => ok();
+            el.onerror = () => no(new Error('Gagal memuat Firebase (cek koneksi internet).'));
+            document.head.appendChild(el);
+          });
+        },
+        async _notifAmbilMessaging() {
+          const v = '10.12.5';
+          await this._notifMuatSkrip('https://www.gstatic.com/firebasejs/' + v + '/firebase-app-compat.js');
+          await this._notifMuatSkrip('https://www.gstatic.com/firebasejs/' + v + '/firebase-messaging-compat.js');
+          if (!firebase.apps.length) firebase.initializeApp(this.statusNotif.web);
+          return firebase.messaging();
+        },
+        _notifNamaPerangkat() {
+          const ua = navigator.userAgent;
+          const os = /android/i.test(ua) ? 'Android' : /iphone|ipad|ipod/i.test(ua) ? 'iPhone/iPad' : /windows/i.test(ua) ? 'Windows' : /mac/i.test(ua) ? 'Mac' : /linux/i.test(ua) ? 'Linux' : 'Perangkat';
+          const br = /edg/i.test(ua) ? 'Edge' : /opr|opera/i.test(ua) ? 'Opera' : /firefox/i.test(ua) ? 'Firefox' : /chrome|crios/i.test(ua) ? 'Chrome' : /safari/i.test(ua) ? 'Safari' : 'Browser';
+          return os + ' · ' + br;
+        },
+        async aktifkanNotifPerangkat() {
+          if (this.notifBusy) return;
+          if (!this.statusNotif.siap) { this.showToast('Firebase belum disiapkan di server (lihat panduan).', 'error'); return; }
+          if (!this.notifDidukung) { this.showToast('Perangkat/peramban ini belum mendukung notifikasi, atau aplikasi dibuka bukan dari alamat web biasa.', 'error'); return; }
+          if (this.notifIosPerluInstal) { this.showToast('Di iPhone/iPad: pasang dulu aplikasi ke Layar Utama (Bagikan > Tambah ke Layar Utama), lalu buka dari ikon itu.', 'error'); return; }
+          this.notifBusy = true;
+          try {
+            const izin = await Notification.requestPermission();
+            this.notifIzin = izin;
+            if (izin !== 'granted') throw new Error('Izin notifikasi ditolak. Izinkan lewat pengaturan situs di peramban.');
+            const reg = await navigator.serviceWorker.ready;
+            const messaging = await this._notifAmbilMessaging();
+            const token = await messaging.getToken({ vapidKey: this.statusNotif.vapid, serviceWorkerRegistration: reg });
+            if (!token) throw new Error('Gagal mendapat token notifikasi.');
+            const alamat = new URL('./', location.href).href;
+            this.runGAS('daftarkanPerangkatNotif', [token, this._notifNamaPerangkat(), alamat], (res) => {
+              this.notifBusy = false;
+              if (res && res.success) {
+                this.notifIdPerangkatIni = res.id;
+                try { localStorage.setItem('siaguNotifId', res.id); } catch (e) {}
+                this.showToast('Notifikasi aktif di perangkat ini.', 'success');
+                this.fetchStatusNotif();
+              } else this.showToast((res && res.message) || 'Gagal mendaftarkan perangkat.', 'error');
+            }, (err) => { this.notifBusy = false; this.showToast('Gagal: ' + err.message, 'error'); });
+          } catch (e) {
+            this.notifBusy = false;
+            this.showToast(e && e.message ? e.message : 'Gagal mengaktifkan notifikasi.', 'error');
+          }
+        },
+        hapusPerangkatNotifAksi(id) {
+          if (this.notifBusy || !id) return;
+          const ini = id === this.notifIdPerangkatIni;
+          if (!confirm(ini ? 'Matikan notifikasi di perangkat ini?' : 'Hapus perangkat ini dari daftar notifikasi?')) return;
+          this.notifBusy = true;
+          this.runGAS('hapusPerangkatNotif', [id], () => {
+            this.notifBusy = false;
+            if (ini) {
+              this.notifIdPerangkatIni = '';
+              try { localStorage.removeItem('siaguNotifId'); } catch (e) {}
+              try { if (window.firebase && firebase.apps.length) firebase.messaging().deleteToken(); } catch (e) {}
+            }
+            this.showToast('Perangkat dihapus dari notifikasi.', 'success');
+            this.fetchStatusNotif();
+          }, (err) => { this.notifBusy = false; this.showToast('Gagal: ' + err.message, 'error'); });
+        },
+        simpanPrefNotifAksi() {
+          const p = this.statusNotif.pref;
+          this.runGAS('simpanPrefNotif', [{ jadwal: !!p.jadwal, jurnal: !!p.jurnal, agenda: !!p.agenda, menit: Number(p.menit) || 10 }],
+            () => this.showToast('Pengaturan notifikasi disimpan.', 'success'),
+            (err) => this.showToast('Gagal menyimpan: ' + err.message, 'error'));
+        },
+        kirimNotifUjiAksi() {
+          if (this.notifUjiBusy) return;
+          this.notifUjiBusy = true;
+          this.runGAS('kirimNotifUji', [], (res) => {
+            this.notifUjiBusy = false;
+            this.showToast(res.message || 'Selesai.', res.success === false ? 'error' : 'success');
+          }, (err) => { this.notifUjiBusy = false; this.showToast('Gagal: ' + err.message, 'error'); });
+        },
+
         toggleBackupOtomatis() {
           if (this.togglingBackup) return;
           const mauAktif = !this.statusBackup.aktif;
@@ -3323,6 +3438,30 @@
             });
             return row;
           });
+        },
+
+        // Apakah slot jadwal (hari + teks waktu "07:00 - 08:30") sedang berlangsung sekarang?
+        slotJadwalAktif(hari, waktuStr) {
+          const sekarang = this.jadwalNowMenit; // dibaca dulu agar tampilan ikut diperbarui tiap 30 detik
+          if (hari !== this.getHariIni()) return false;
+          const m = String(waktuStr || '').match(/\d{1,2}[.:]\d{2}/g);
+          if (!m || m.length < 2) return false;
+          const menit = (t) => { const [j, mn] = t.split(/[.:]/).map(Number); return j * 60 + mn; };
+          return sekarang >= menit(m[0]) && sekarang < menit(m[m.length - 1]);
+        },
+
+        // HP: saat menu Jadwal dibuka, gulir otomatis ke slot yang sedang berlangsung
+        // (kalau tidak ada, ke kolom hari ini).
+        gulirKeJadwalAktif() {
+          if (this.menuActive !== 'jadwal' || window.innerWidth >= 768) return;
+          setTimeout(() => {
+            const box = document.getElementById('jadwalScroll');
+            if (!box || box.offsetParent === null) return;
+            const el = box.querySelector('[data-jadwal-aktif="1"]') || box.querySelector('[data-hari-ini="1"]');
+            if (!el) return;
+            this._gulirJadwalSudah = true;
+            el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+          }, 250);
         },
 
         bukaFormJadwal(item = null) {
@@ -6926,6 +7065,24 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
   html body .tabel-hadir .touch-radio:checked + .lbl-hp{font-weight:800}
 }
 </style>
+<style id="jurnal-responsif">
+/* Jurnal Mengajar: utilitas yang tidak ada di Tailwind hasil kompilasi (style#tw) */
+.jr-desktop{display:none}
+@media (min-width:768px){.jr-desktop{display:block}.jr-mobile-list{display:none}}
+.jr-desktop td{vertical-align:top}
+.jr-desktop .jr-c-tgl{width:170px}
+.jr-desktop .jr-c-materi{width:26%}
+.jr-desktop .jr-c-status{width:100px}
+.jr-mobile-list{max-height:70vh;overflow-y:auto}
+.jr-mobile-list .jr-gap{margin-top:.625rem}
+.jr-mobile-list .jr-gap-pt{padding-top:.625rem}
+@media (min-width:1024px){.jr-desktop .lg-sm{font-size:.875rem;line-height:1.25rem}.jr-desktop .lg-xs{font-size:.75rem;line-height:1rem}}
+.jadwal-slot-btn{scroll-margin-top:60px}
+html body .jadwal-slot-btn.jadwal-slot-aktif{background-color:#16a34a !important;border-color:#15803d !important;box-shadow:0 4px 12px -2px rgba(22,163,74,.45)}
+html body .jadwal-slot-btn.jadwal-slot-aktif:hover{background-color:#15803d !important}
+html body .jadwal-slot-btn.jadwal-slot-aktif .jadwal-slot-kelas,html body .jadwal-slot-btn.jadwal-slot-aktif .jadwal-slot-mapel{color:#fff !important}
+html body .jadwal-slot-btn.jadwal-slot-aktif .jadwal-slot-waktu-beda{background-color:#dcfce7 !important;color:#166534 !important}
+</style>
 </head>
 <body class="bg-[#f8fafc] text-slate-800" x-data="appState()">
 
@@ -7597,13 +7754,13 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
             </div>
             <button @click="bukaFormJadwal()" class="w-full sm:w-auto px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold text-sm flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/20 transition active:scale-[0.98]"><i data-lucide="plus" class="w-4 h-4"></i><span>Jadwal Baru</span></button>
           </div>
-          <div class="overflow-auto rounded-xl border border-slate-200 relative max-h-[65vh]">
+          <div id="jadwalScroll" class="overflow-auto rounded-xl border border-slate-200 relative max-h-[65vh]">
             <table class="w-full text-left text-sm min-w-[820px] md:min-w-0 border-collapse">
               <thead class="bg-slate-50 text-slate-500 uppercase text-[11px] font-bold tracking-wider sticky top-0 z-20">
                 <tr>
                   <th class="px-3 py-3.5 text-center w-16 border-b border-slate-200 bg-slate-50">Jam</th>
                   <template x-for="hari in ['Senin','Selasa','Rabu','Kamis','Jumat']" :key="hari">
-                    <th class="px-2.5 py-3.5 text-center border-b border-slate-200 transition-colors bg-slate-50" :class="hari === getHariIni() ? 'jadwal-col-today-th' : ''" x-text="hari"></th>
+                    <th class="px-2.5 py-3.5 text-center border-b border-slate-200 transition-colors bg-slate-50" :class="hari === getHariIni() ? 'jadwal-col-today-th' : ''" :data-hari-ini="hari === getHariIni() ? '1' : null" x-text="hari"></th>
                   </template>
                 </tr>
               </thead>
@@ -7616,7 +7773,7 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
                     <template x-for="hari in ['Senin','Selasa','Rabu','Kamis','Jumat']" :key="hari">
                       <td class="px-2 py-2.5 text-center align-middle" :class="hari === getHariIni() ? 'jadwal-col-today' : ''">
                         <template x-if="row[hari]">
-                          <button @click="bukaFormJadwal(row[hari])" class="jadwal-slot-btn" :title="row[hari].MataPelajaran || ''">
+                          <button @click="bukaFormJadwal(row[hari])" class="jadwal-slot-btn" :class="slotJadwalAktif(hari, row[hari].Waktu || row.Waktu) ? 'jadwal-slot-aktif' : ''" :data-jadwal-aktif="slotJadwalAktif(hari, row[hari].Waktu || row.Waktu) ? '1' : null" :title="row[hari].MataPelajaran || ''">
                             <span class="jadwal-slot-kelas" x-text="row[hari].Kelas"></span>
                             <span class="jadwal-slot-mapel" x-text="row[hari].MataPelajaran || '\u2014'"></span>
                             <span class="jadwal-slot-waktu-beda" x-text="row[hari].Waktu || row.Waktu"></span>
@@ -8288,23 +8445,26 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
             <span class="flex items-center gap-2"><i data-lucide="alert-triangle" class="w-4 h-4 flex-shrink-0"></i>Gagal memuat data jurnal dari server. Periksa koneksi internet Anda.</span>
             <button @click="muatUlangJurnal()" class="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-semibold text-xs flex items-center gap-1.5 flex-shrink-0"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>Coba Lagi</button>
           </div>
-          <div class="overflow-auto rounded-xl border relative max-h-[65vh]">
-            <table class="w-full text-left text-sm min-w-[700px] md:min-w-0">
+          <!-- TAMPILAN KOMPUTER & TABLET (>= 768px): tabel, Tanggal/Kelas/Jam ke- ditumpuk dalam 1 kolom agar kolom Keterangan lebih lebar -->
+          <div class="jr-desktop overflow-auto rounded-xl border relative max-h-[65vh]">
+            <table class="w-full text-left text-sm">
               <thead class="bg-slate-50 text-slate-700 uppercase text-xs font-semibold sticky top-0 z-20">
-                <tr><th class="px-4 py-3 text-center bg-slate-50">Tanggal</th><th class="px-4 py-3 text-center bg-slate-50">Jam ke-</th><th class="px-4 py-3 text-center bg-slate-50">Waktu</th><th class="px-4 py-3 text-center bg-slate-50">Kelas</th><th class="px-4 py-3 text-left bg-slate-50">Materi</th><th class="px-4 py-3 text-center bg-slate-50">Status</th><th class="px-4 py-3 text-center bg-slate-50">Keterangan</th></tr>
+                <tr><th class="px-4 py-3 text-left bg-slate-50 jr-c-tgl">Tanggal / Kelas / Jam</th><th class="px-4 py-3 text-left bg-slate-50 jr-c-materi">Materi</th><th class="px-4 py-3 text-center bg-slate-50 jr-c-status">Status</th><th class="px-4 py-3 text-left bg-slate-50">Keterangan</th></tr>
               </thead>
               <tbody class="divide-y text-slate-600">
                 <template x-for="item in filteredJurnal" :key="item.ID">
                   <tr class="hover:bg-slate-50">
-                    <td class="px-4 py-4 font-semibold text-xs md:text-sm text-center whitespace-nowrap" x-text="formatTanggalHariSingkat(item.Tanggal)"></td>
-                    <td class="px-4 py-4 text-xs md:text-sm text-center" x-text="item.JamKe"></td>
-                    <td class="px-4 py-4 text-xs md:text-sm text-center" x-text="item.Waktu || '-'"></td>
-                    <td class="px-4 py-4 font-bold text-indigo-600 hover:underline cursor-pointer text-xs md:text-sm text-center" @click="bukaFormJurnal(item)" x-text="item.Kelas"></td>
-                    <td class="px-4 py-4 text-xs md:text-sm text-left" x-text="item.Materi"></td>
-                    <td class="px-4 py-4 text-center"><span class="px-2 py-0.5 rounded-full text-xs font-semibold" :class="item['Status Ketuntasan'] === 'Tuntas' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'" x-text="item['Status Ketuntasan']"></span></td>
-                    <td class="px-4 py-4 text-xs md:text-sm text-center">
+                    <td class="px-4 py-3">
+                      <div class="font-semibold text-xs lg-sm text-slate-800 whitespace-nowrap" x-text="formatTanggalHariSingkat(item.Tanggal)"></div>
+                      <div class="mt-0.5 font-bold text-indigo-600 hover:underline cursor-pointer text-xs lg-sm" @click="bukaFormJurnal(item)" x-text="item.Kelas"></div>
+                      <div class="mt-0.5 text-[11px] lg-xs text-slate-500">Jam ke-<span x-text="item.JamKe || '-'"></span></div>
+                      <div x-show="item.Waktu" class="text-[11px] text-slate-400" x-text="item.Waktu"></div>
+                    </td>
+                    <td class="px-4 py-3 text-xs md:text-sm text-left" x-text="item.Materi"></td>
+                    <td class="px-4 py-3 text-center"><span class="px-2 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap" :class="item['Status Ketuntasan'] === 'Tuntas' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'" x-text="item['Status Ketuntasan']"></span></td>
+                    <td class="px-4 py-3 text-xs md:text-sm text-left">
                       <template x-if="ringkasKehadiran(item)">
-                        <div class="flex flex-wrap justify-center gap-1 mb-1">
+                        <div class="flex flex-wrap gap-1 mb-1">
                           <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold" x-text="'H: ' + ringkasKehadiran(item).H"></span>
                           <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold" x-text="'S: ' + ringkasKehadiran(item).S"></span>
                           <span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold" x-text="'I: ' + ringkasKehadiran(item).I"></span>
@@ -8316,13 +8476,53 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
                   </tr>
                 </template>
                 <template x-if="filteredJurnal.length === 0 && !jurnalLoadError">
-                  <tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">Tidak ada data jurnal.</td></tr>
+                  <tr><td colspan="4" class="px-4 py-8 text-center text-slate-400">Tidak ada data jurnal.</td></tr>
                 </template>
               </tbody>
             </table>
           </div>
 
-          <!-- Modal Jurnal -->
+          <!-- TAMPILAN HP (< 768px): kartu per pertemuan, tanpa geser samping -->
+          <div class="md:hidden space-y-3 jr-mobile-list">
+            <template x-for="item in filteredJurnal" :key="'m' + item.ID">
+              <div class="border rounded-2xl p-3.5 bg-white shadow-sm active:bg-slate-50" @click="bukaFormJurnal(item)">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-[11px] font-semibold text-slate-500" x-text="formatTanggalHariSingkat(item.Tanggal)"></div>
+                    <div class="mt-0.5 text-base font-bold text-indigo-600" x-text="item.Kelas"></div>
+                  </div>
+                  <div class="flex flex-col items-end gap-1 flex-shrink-0">
+                    <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold" :class="item['Status Ketuntasan'] === 'Tuntas' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'" x-text="item['Status Ketuntasan']"></span>
+                    <span class="text-[11px] text-slate-500 text-right">Jam ke-<span x-text="item.JamKe || '-'"></span><template x-if="item.Waktu"><span x-text="' · ' + item.Waktu"></span></template></span>
+                  </div>
+                </div>
+                <div x-show="item.Materi" class="jr-gap text-sm text-slate-800 leading-snug">
+                  <span class="block text-[10px] font-bold uppercase tracking-wide text-slate-400">Materi</span>
+                  <span x-text="item.Materi"></span>
+                </div>
+                <template x-if="ringkasKehadiran(item) || item.Keterangan">
+                  <div class="jr-gap jr-gap-pt border-t border-dashed">
+                    <span class="block text-[10px] font-bold uppercase tracking-wide text-slate-400 mb-1">Keterangan</span>
+                    <template x-if="ringkasKehadiran(item)">
+                      <div class="flex flex-wrap gap-1 mb-1">
+                        <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold" x-text="'H: ' + ringkasKehadiran(item).H"></span>
+                        <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold" x-text="'S: ' + ringkasKehadiran(item).S"></span>
+                        <span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold" x-text="'I: ' + ringkasKehadiran(item).I"></span>
+                        <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold" x-text="'A: ' + ringkasKehadiran(item).A"></span>
+                      </div>
+                    </template>
+                    <p class="text-xs text-slate-600 leading-snug" x-text="item.Keterangan"></p>
+                  </div>
+                </template>
+              </div>
+            </template>
+            <template x-if="filteredJurnal.length === 0 && !jurnalLoadError">
+              <div class="py-8 text-center text-sm text-slate-400 border border-dashed rounded-2xl">Tidak ada data jurnal.</div>
+            </template>
+          </div>
+
+          
+<!-- Modal Jurnal -->
           <template x-teleport="body">
           <div x-show="showJurnalModal" class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" x-cloak>
             <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 mobile-bottom-sheet shadow-2xl overflow-y-auto max-h-[90vh] md:max-h-[85vh] custom-scrollbar">
@@ -11210,9 +11410,51 @@ html{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}
             </div>
           </div>
 
+          <!-- VI. Notifikasi Push -->
+          <div class="space-y-4 pt-6 border-t">
+            <h4 class="text-sm font-bold uppercase tracking-wider text-indigo-600">VI. Notifikasi</h4>
+            <div class="bg-slate-50 border rounded-xl p-4 space-y-4">
+              <div>
+                <p class="text-sm font-bold text-slate-800 flex items-center gap-1.5"><i data-lucide="bell-ring" class="w-4 h-4 text-indigo-600"></i>Notifikasi Push</p>
+                <p class="text-xs text-slate-500 mt-1">Pengingat jadwal mengajar, jurnal yang belum diisi, dan agenda akan masuk ke HP/komputer seperti notifikasi aplikasi lain, walau aplikasi sedang ditutup.</p>
+              </div>
+              <div x-show="!statusNotif.siap" x-cloak class="text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2">Firebase belum disiapkan di server. Isi tiga Script property (FCM_SERVICE_ACCOUNT, FCM_WEB_CONFIG, FCM_VAPID_KEY) sesuai panduan, lalu buka ulang menu ini.</div>
+              <div x-show="statusNotif.siap" x-cloak class="space-y-4">
+                <div class="flex flex-wrap items-center gap-2">
+                  <button type="button" x-show="!notifPerangkatIniAktif" @click="aktifkanNotifPerangkat()" :disabled="notifBusy" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 disabled:opacity-60">
+                    <span x-show="notifBusy" class="animate-spin rounded-full h-3.5 w-3.5 border-2 border-white border-t-transparent"></span>
+                    <span x-text="notifBusy ? 'Memproses...' : 'Aktifkan di perangkat ini'"></span>
+                  </button>
+                  <button type="button" x-show="notifPerangkatIniAktif" @click="hapusPerangkatNotifAksi(notifIdPerangkatIni)" :disabled="notifBusy" class="px-4 py-2.5 bg-white hover:bg-slate-100 text-slate-700 border rounded-lg text-xs font-bold disabled:opacity-60">Matikan di perangkat ini</button>
+                  <button type="button" @click="kirimNotifUjiAksi()" :disabled="notifUjiBusy || statusNotif.perangkat.length === 0" class="px-4 py-2.5 bg-white hover:bg-slate-100 text-slate-700 border rounded-lg text-xs font-semibold disabled:opacity-50" x-text="notifUjiBusy ? 'Mengirim...' : 'Kirim notifikasi uji'"></button>
+                </div>
+                <p x-show="notifIzin === 'denied'" x-cloak class="text-[11px] text-rose-600">Izin notifikasi diblokir di peramban ini. Buka pengaturan situs lalu ubah ke "Izinkan".</p>
+                <p x-show="notifIosPerluInstal" x-cloak class="text-[11px] text-amber-700">iPhone/iPad: notifikasi hanya bisa jika aplikasi dipasang ke Layar Utama (iOS 16.4 ke atas).</p>
+                <div class="space-y-2 pt-3 border-t">
+                  <p class="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Jenis notifikasi</p>
+                  <label class="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" x-model="statusNotif.pref.jadwal" @change="simpanPrefNotifAksi()" class="w-4 h-4 rounded accent-indigo-600"><span>Pengingat jadwal mengajar, <select x-model.number="statusNotif.pref.menit" @change="simpanPrefNotifAksi()" class="border rounded px-1 py-0.5 text-xs bg-white"><option value="5">5</option><option value="10">10</option><option value="15">15</option><option value="30">30</option></select> menit sebelum mulai</span></label>
+                  <label class="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" x-model="statusNotif.pref.jurnal" @change="simpanPrefNotifAksi()" class="w-4 h-4 rounded accent-indigo-600"><span>Jurnal mengajar belum diisi setelah jam selesai</span></label>
+                  <label class="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" x-model="statusNotif.pref.agenda" @change="simpanPrefNotifAksi()" class="w-4 h-4 rounded accent-indigo-600"><span>Agenda kalender (pagi hari H dan sore sebelum hari H)</span></label>
+                </div>
+                <div x-show="statusNotif.perangkat.length" x-cloak class="space-y-1.5 pt-3 border-t">
+                  <p class="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Perangkat terdaftar</p>
+                  <template x-for="d in statusNotif.perangkat" :key="d.id">
+                    <div class="flex items-center justify-between gap-2 bg-white border rounded-lg px-2.5 py-1.5">
+                      <div class="min-w-0">
+                        <p class="text-xs font-medium text-slate-700 truncate"><span x-text="d.nama"></span><span x-show="d.id === notifIdPerangkatIni" class="ml-1.5 text-[10px] font-bold text-emerald-600">(perangkat ini)</span></p>
+                        <p class="text-[10px] text-slate-400" x-text="'Aktif sejak ' + formatWaktuStatus(d.dibuat)"></p>
+                      </div>
+                      <button type="button" @click="hapusPerangkatNotifAksi(d.id)" :disabled="notifBusy" class="px-2.5 py-1.5 bg-white hover:bg-red-50 text-red-500 rounded-md border border-red-200 text-[11px] font-semibold disabled:opacity-50">Hapus</button>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <!-- V. Instal Aplikasi ke Layar Utama HP (PWA) -->
           <div x-show="showInstallButton || isIos" class="space-y-4 pt-6 border-t">
-            <h4 class="text-sm font-bold uppercase tracking-wider text-indigo-600">VI. Instal Aplikasi</h4>
+            <h4 class="text-sm font-bold uppercase tracking-wider text-indigo-600">VII. Instal Aplikasi</h4>
             <div class="bg-slate-50 border rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div class="flex items-start gap-3">
                 <div class="w-10 h-10 rounded-xl bg-indigo-100 flex items-center justify-center shrink-0"><i data-lucide="smartphone" class="w-5 h-5 text-indigo-600"></i></div>
